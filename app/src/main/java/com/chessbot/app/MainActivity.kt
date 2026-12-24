@@ -18,7 +18,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.lifecycleScope
 import com.chessbot.app.data.ApiKeyStore
 import com.chessbot.app.ui.theme.ChessBotTheme
 import kotlinx.coroutines.launch
@@ -30,8 +29,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             ChessBotTheme {
                 ChessBotHome(
-                    onSaveKey = { key -> lifecycleScope.launch { keyStore.save(key) } },
-                    onLoadKey = { keyStore.read() }
+                    onSaveKey = { keyStore.save(it) },
+                    onLoadKey = { keyStore.read() },
+                    onClearKey = { keyStore.clear() }
                 )
             }
         }
@@ -39,17 +39,31 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun ChessBotHome(onSaveKey: (String) -> Unit, onLoadKey: () -> String?) {
+private fun ChessBotHome(
+    onSaveKey: suspend (String) -> Unit,
+    onLoadKey: suspend () -> String?,
+    onClearKey: suspend () -> Unit
+) {
     var apiKey by remember { mutableStateOf("") }
     var showSettings by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Training mode · Screen capture is off") }
-    LaunchedEffect(Unit) { apiKey = onLoadKey().orEmpty() }
+    var status by remember { mutableStateOf("Training mode · Screen capture is not implemented yet") }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        runCatching { onLoadKey() }
+            .onSuccess { apiKey = it.orEmpty() }
+            .onFailure { status = "Secure storage unavailable: ${it.message ?: "unknown error"}" }
+    }
 
     Scaffold(
         containerColor = Color(0xFF0E1726),
         topBar = {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
-                horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Column {
                     Text("ChessBot", style = MaterialTheme.typography.headlineMedium, color = Color.White)
                     Text("AI chess training coach", color = Color(0xFF9EADC0))
@@ -60,44 +74,77 @@ private fun ChessBotHome(onSaveKey: (String) -> Unit, onLoadKey: () -> String?) 
             }
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Column(
+            Modifier.fillMaxSize().padding(padding).padding(horizontal = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
             if (showSettings) {
                 Text("Gemini API", color = Color.White, style = MaterialTheme.typography.titleLarge)
                 OutlinedTextField(
-                    value = apiKey, onValueChange = { apiKey = it }, modifier = Modifier.fillMaxWidth(),
-                    label = { Text("Your Gemini API key") }, singleLine = true,
+                    value = apiKey,
+                    onValueChange = { apiKey = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("Your Gemini API key") },
+                    singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                 )
-                Button(onClick = {
-                    onSaveKey(apiKey.trim())
-                    status = "API key saved locally"
-                }, enabled = apiKey.isNotBlank(),
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB703))) {
-                    Text("Save API key", color = Color(0xFF101828))
+                Button(
+                    onClick = {
+                        scope.launch {
+                            saving = true
+                            runCatching { onSaveKey(apiKey.trim()) }
+                                .onSuccess { status = "Gemini API key saved securely on this device." }
+                                .onFailure { status = "Could not save API key: ${it.message ?: "unknown error"}" }
+                            saving = false
+                        }
+                    },
+                    enabled = apiKey.isNotBlank() && !saving,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB703))
+                ) {
+                    Text(if (saving) "Saving…" else "Save API key", color = Color(0xFF101828))
                 }
-                Text("The key is encrypted on this device. It is not included in the source code.",
-                    color = Color(0xFF9EADC0))
+                OutlinedButton(
+                    onClick = {
+                        scope.launch {
+                            runCatching { onClearKey() }
+                                .onSuccess {
+                                    apiKey = ""
+                                    status = "Saved API key removed from this device."
+                                }
+                                .onFailure { status = "Could not remove API key: ${it.message ?: "unknown error"}" }
+                        }
+                    }
+                ) { Text("Remove saved key", color = Color(0xFFFFB703)) }
+                Text(
+                    "The key is encrypted at rest on this device. A key stored in a client app cannot be fully hidden from its device owner.",
+                    color = Color(0xFF9EADC0)
+                )
+                Text(status, color = Color(0xFF9EADC0), style = MaterialTheme.typography.bodySmall)
             } else {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2A3D)),
-                    shape = RoundedCornerShape(18.dp)) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1B2A3D)),
+                    shape = RoundedCornerShape(18.dp)
+                ) {
                     Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                        Text("YOUR TRAINING SPACE", color = Color(0xFFFFB703),
-                            style = MaterialTheme.typography.labelMedium)
+                        Text("YOUR TRAINING SPACE", color = Color(0xFFFFB703), style = MaterialTheme.typography.labelMedium)
                         Spacer(Modifier.height(8.dp))
-                        Text("Improve your next move.", color = Color.White,
-                            style = MaterialTheme.typography.headlineSmall)
+                        Text("Improve your next move.", color = Color.White, style = MaterialTheme.typography.headlineSmall)
                         Spacer(Modifier.height(6.dp))
-                        Text("Practice positions, understand tactics, and learn with your AI coach.",
-                            color = Color(0xFFB8C5D6))
+                        Text(
+                            "Practice positions, understand tactics, and learn with your AI coach.",
+                            color = Color(0xFFB8C5D6)
+                        )
                     }
                 }
-                Text("Practice board", color = Color.White, style = MaterialTheme.typography.titleLarge)
+                Text("Practice board preview", color = Color.White, style = MaterialTheme.typography.titleLarge)
                 PracticeBoard()
                 Text(status, color = Color(0xFF9EADC0), style = MaterialTheme.typography.bodySmall)
-                Text("Starter scaffold: legal chess logic, board recognition, Stockfish and screen capture are next milestones.",
-                    color = Color(0xFF9EADC0), style = MaterialTheme.typography.bodySmall)
+                Text(
+                    "This is an early UI scaffold. Screen capture, board recognition, legal chess logic and Stockfish are not implemented yet.",
+                    color = Color(0xFF9EADC0),
+                    style = MaterialTheme.typography.bodySmall
+                )
             }
         }
     }
@@ -115,14 +162,20 @@ private fun PracticeBoard() {
         "♙","♙","♙","♙","♙","♙","♙","♙",
         "♖","♘","♗","♕","♔","♗","♘","♖"
     )
-    LazyVerticalGrid(columns = GridCells.Fixed(8),
-        modifier = Modifier.fillMaxWidth().aspectRatio(1f), userScrollEnabled = false) {
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(8),
+        modifier = Modifier.fillMaxWidth().aspectRatio(1f),
+        userScrollEnabled = false
+    ) {
         items(pieces.indices.toList()) { index ->
             val row = index / 8
             val col = index % 8
-            Box(Modifier.aspectRatio(1f).background(
-                if ((row + col) % 2 == 0) Color(0xFFF0D9B5) else Color(0xFFB58863)
-            ), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.aspectRatio(1f).background(
+                    if ((row + col) % 2 == 0) Color(0xFFF0D9B5) else Color(0xFFB58863)
+                ),
+                contentAlignment = Alignment.Center
+            ) {
                 Text(pieces[index], style = MaterialTheme.typography.headlineSmall, color = Color(0xFF17202B))
             }
         }
