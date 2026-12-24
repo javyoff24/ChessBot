@@ -16,7 +16,7 @@ import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import java.util.zip.GZIPInputStream
 
-/** Downloads and verifies the official Stockfish 19 Android ARM64 universal release. */
+/** Installs the official Stockfish 19 Android ARM64 engine and its NNUE network. */
 object StockfishInstaller {
     private const val DOWNLOAD_URL =
         "https://github.com/official-stockfish/Stockfish/releases/download/sf_19/stockfish-android-arm64-universal.tar.gz"
@@ -27,6 +27,13 @@ object StockfishInstaller {
         .build()
 
     fun engineFile(context: Context) = File(context.filesDir, "engine/stockfish")
+    fun isInstalled(context: Context): Boolean {
+        val engine = engineFile(context)
+        val hasNetwork = engine.parentFile?.listFiles()?.any {
+            it.name.endsWith(".nnue") && it.length() > 1_000_000L
+        } == true
+        return engine.isFile && engine.canExecute() && engine.length() > 1_000_000L && hasNetwork
+    }
 
     suspend fun downloadAndInstall(context: Context): File = withContext(Dispatchers.IO) {
         require(Build.SUPPORTED_ABIS.any { it == "arm64-v8a" }) {
@@ -39,20 +46,18 @@ object StockfishInstaller {
             if (!response.isSuccessful) throw IOException("Stockfish download failed (HTTP ${response.code}).")
             val body = response.body ?: throw IOException("Stockfish download returned an empty file.")
             if (body.contentLength() > 120L * 1024 * 1024) throw IOException("Unexpected Stockfish archive size.")
-            body.byteStream().use { input ->
-                FileOutputStream(archive).use { output -> input.copyTo(output) }
-            }
+            body.byteStream().use { input -> FileOutputStream(archive).use { output -> input.copyTo(output) } }
         }
         try {
             check(sha256(archive).equals(SHA256, ignoreCase = true)) {
                 "Stockfish checksum verification failed. The downloaded file was rejected."
             }
             val target = engineFile(context)
-            extractEngine(archive, target)
+            extractEngineAndNetwork(archive, target)
             check(target.setExecutable(true, true) || target.canExecute()) {
                 "Could not make Stockfish executable."
             }
-            check(target.length() > 1_000_000L) { "Downloaded Stockfish executable is incomplete." }
+            check(isInstalled(context)) { "Stockfish installation is incomplete: engine or NNUE network missing." }
             target
         } finally {
             archive.delete()
@@ -68,7 +73,9 @@ object StockfishInstaller {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
-    private fun extractEngine(archive: File, target: File) {
+    private fun extractEngineAndNetwork(archive: File, target: File) {
+        var engineFound = false
+        var networkFound = false
         GZIPInputStream(BufferedInputStream(FileInputStream(archive))).use { input ->
             val header = ByteArray(512)
             while (readBlock(input, header)) {
@@ -76,21 +83,25 @@ object StockfishInstaller {
                 val name = field(header, 0, 100)
                 val prefix = field(header, 345, 155)
                 val path = if (prefix.isBlank()) name else "$prefix/$name"
+                val baseName = path.substringAfterLast('/')
                 val sizeText = field(header, 124, 12).trim().trim('\u0000').ifBlank { "0" }
                 val size = sizeText.toLongOrNull(8) ?: throw IOException("Invalid Stockfish archive entry.")
                 val regular = header[156] == 0.toByte() || header[156] == '0'.code.toByte()
-                if (regular && path.substringAfterLast('/').startsWith("stockfish") &&
-                    !path.endsWith(".nnue", ignoreCase = true)
-                ) {
-                    target.parentFile?.mkdirs()
-                    FileOutputStream(target).use { output -> copyExactly(input, output, size) }
+                val isEngine = regular && baseName.startsWith("stockfish", true) && !baseName.endsWith(".nnue", true)
+                val isNetwork = regular && baseName.endsWith(".nnue", true)
+                if (isEngine || isNetwork) {
+                    val destination = if (isEngine) target else File(target.parentFile, baseName)
+                    FileOutputStream(destination).use { output -> copyExactly(input, output, size) }
+                    if (isEngine) engineFound = size > 1_000_000L
+                    if (isNetwork && size > 1_000_000L) networkFound = true
                     skipExactly(input, padding(size))
-                    return
+                } else {
+                    skipExactly(input, size + padding(size))
                 }
-                skipExactly(input, size + padding(size))
             }
-            throw IOException("Stockfish executable was not found in the official archive.")
         }
+        check(engineFound) { "Stockfish executable was not found in the official archive." }
+        check(networkFound) { "Stockfish NNUE network was not found in the official archive." }
     }
 
     private fun field(bytes: ByteArray, start: Int, length: Int): String =
@@ -115,7 +126,7 @@ object StockfishInstaller {
         val buffer = ByteArray(32 * 1024)
         while (remaining > 0) {
             val read = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
-            if (read < 0) throw IOException("Truncated Stockfish executable.")
+            if (read < 0) throw IOException("Truncated Stockfish archive.")
             output.write(buffer, 0, read)
             remaining -= read
         }
