@@ -1,32 +1,37 @@
 # ChessBot
 
-Android-first chess training assistant built with Kotlin and Jetpack Compose.
+ChessBot is an Android chess-learning assistant under active development, built with Kotlin and Jetpack Compose.
 
-## Project status
+## Current status
 
-Early foundation. The first milestone is a local training board, secure user-managed Gemini API configuration, and permission-based screen capture. ChessBot is designed for learning and analysis in permitted training environments; it does not automate moves in live rated games.
+This repository contains an initial Android app scaffold and a preview board. It is **not yet a functional chess assistant**.
 
-## Planned stack
+### Implemented
+- Android application module and Compose dark-theme starter UI.
+- User-entered Gemini API key setting.
+- Local encrypted preference storage for the API key.
+- A Gemini position-explanation repository (not yet connected to the UI).
 
-- Kotlin, Jetpack Compose, Material 3
-- Android MediaProjection for user-approved screen capture
-- OpenCV / on-device recognition for board and piece detection
-- Stockfish for local chess analysis
-- Gemini API for coaching explanations
-- Android Keystore-backed encrypted local API-key storage
+### Not implemented yet
+- MediaProjection screen capture and foreground capture service.
+- Chessboard and piece recognition / FEN extraction.
+- Legal chess rules, interactive training board and move validation.
+- Stockfish integration.
+- Training lesson and puzzle systems.
+- Automated tests and release APK validation.
 
 ## Build
 
-Open this repository in Android Studio (current stable) and let Gradle sync. Minimum Android version and build instructions will be finalized with the initial app scaffold.
+The repository is configured for Android Gradle Plugin 8.9.2, Gradle 8.11.1, Kotlin 2.1.20 and JDK 17. Open in a recent Android Studio version and sync Gradle. A GitHub Actions debug-build workflow is included to validate compilation on pushes and pull requests.
 
-## API key safety
+## Gemini API key
 
-Users may enter their own Gemini API key in Settings. The key is stored locally using Android Keystore-backed encryption and is never committed to this repository. A client-side key cannot be made completely secret from the device owner or reverse engineering; use a trusted backend proxy for production distribution.
+Users can enter their own Gemini API key in Settings. It is stored locally using AndroidX Security Crypto encrypted preferences. Never commit API keys to Git. Encryption at rest does not make a client-side key impossible to extract from a device controlled by its owner; a backend proxy is preferable for a public production app.
 
-## Permissions
+## Permissions and fair use
 
-Screen capture is opt-in and uses Android's system MediaProjection consent dialog. Capture stops when the user stops the session. No accessibility-based tapping or remote device control is included.
+Screen capture will be opt-in through Android's MediaProjection system consent UI. ChessBot is intended for learning and permitted training environments. It must not automate moves or provide prohibited assistance in live rated games.
 
 ## License
 
-TBD.
+Not selected yet.
