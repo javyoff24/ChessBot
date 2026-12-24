@@ -15,7 +15,6 @@ class GeminiCoachRepository(
     private val apiKeyStore: ApiKeyStore,
     private val client: OkHttpClient = OkHttpClient.Builder().callTimeout(45, TimeUnit.SECONDS).build()
 ) {
-    /** Ask Gemini to explain a position in a permitted training/analysis context. */
     suspend fun explainPosition(fen: String, question: String): Result<String> =
         withContext(Dispatchers.IO) {
             runCatching {
@@ -33,15 +32,24 @@ class GeminiCoachRepository(
                     JSONObject().put("parts", JSONArray().put(JSONObject().put("text", prompt)))
                 )).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
                 val request = Request.Builder()
-                    .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent")
+                    .url("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent")
                     .header("x-goog-api-key", key).post(body).build()
                 client.newCall(request).execute().use { response ->
                     val responseText = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        throw IOException("Gemini request failed (" + response.code + "): " + responseText)
+                        val message = runCatching {
+                            JSONObject(responseText).getJSONObject("error").optString("message")
+                        }.getOrNull().orEmpty()
+                        throw IOException(
+                            "Gemini request failed (HTTP ${response.code}): " +
+                                (message.ifBlank { response.message })
+                        )
                     }
-                    JSONObject(responseText).getJSONArray("candidates").getJSONObject(0)
-                        .getJSONObject("content").getJSONArray("parts").getJSONObject(0).getString("text")
+                    val json = JSONObject(responseText)
+                    json.optJSONArray("candidates")?.optJSONObject(0)
+                        ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)
+                        ?.optString("text")?.takeIf { it.isNotBlank() }
+                        ?: throw IOException("Gemini returned an empty answer. Check API key and model access.")
                 }
             }
         }

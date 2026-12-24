@@ -64,6 +64,7 @@ private fun ChessBotHome(keyStore: ApiKeyStore) {
     var coachAnswer by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var recognizedFen by remember { mutableStateOf("") }
+    var stockfishInstalled by remember { mutableStateOf(StockfishInstaller.engineFile(context).canExecute()) }
 
     LaunchedEffect(Unit) {
         runCatching { keyStore.read() }.onSuccess { apiKey = it.orEmpty() }
@@ -193,15 +194,33 @@ private fun ChessBotHome(keyStore: ApiKeyStore) {
                 Button(onClick = {
                     scope.launch {
                         busy = true
+                        status = "Downloading and verifying official Stockfish 19 (about 80 MB)…"
+                        runCatching { StockfishInstaller.downloadAndInstall(context) }
+                            .onSuccess {
+                                stockfishInstalled = true
+                                status = "Stockfish 19 installed and checksum verified."
+                            }
+                            .onFailure { status = it.message ?: "Stockfish installation failed." }
+                        busy = false
+                    }
+                }, enabled = !busy && !stockfishInstalled,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2DD4BF))) {
+                    Text(if (stockfishInstalled) "Stockfish installed" else "Download & install Stockfish", color = Color(0xFF101828))
+                }
+                Button(onClick = {
+                    scope.launch {
+                        busy = true
                         TrainingMoveRunner(StockfishUciEngine(StockfishInstaller.engineFile(context)))
                             .playEngineMove(game)
                             .onSuccess { fen = it; status = "Stockfish training move applied." }
                             .onFailure { status = it.message ?: "Stockfish failed." }
                         busy = false
                     }
-                }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF2DD4BF))) {
-                    Text("Stockfish training move", color = Color(0xFF101828))
+                }, enabled = !busy && stockfishInstalled) {
+                    Text("Stockfish training move")
                 }
+                Text("Stockfish runs only on ChessBot's local training board.", color = Color(0xFF9EADC0),
+                    style = MaterialTheme.typography.bodySmall)
                 Button(onClick = { captureLauncher.launch(ScreenCaptureContract.createConsentIntent(context)) },
                     enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB703))) {
                     Text("Capture screen & recognize board", color = Color(0xFF101828))

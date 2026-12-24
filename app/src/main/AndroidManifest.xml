@@ -4,6 +4,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <application
         android:allowBackup="false"
+        android:icon="@mipmap/ic_launcher"
         android:label="ChessBot"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
