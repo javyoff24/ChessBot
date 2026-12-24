@@ -105,8 +105,9 @@ class ScreenCaptureService : Service() {
         reader?.setOnImageAvailableListener(null, null)
         reader?.close()
         reader = null
-        projection?.stop()
+        val activeProjection = projection
         projection = null
+        activeProjection?.stop()
     }
 
     override fun onDestroy() {
