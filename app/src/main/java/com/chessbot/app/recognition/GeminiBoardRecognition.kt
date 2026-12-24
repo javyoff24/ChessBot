@@ -34,7 +34,7 @@ class GeminiBoardRecognition(
                 .put(JSONObject().put("text", prompt))
                 .put(JSONObject().put("inline_data", JSONObject()
                     .put("mime_type", "image/jpeg")
-                    .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP)))
+                    .put("data", Base64.encodeToString(bytes, Base64.NO_WRAP))))
             val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("parts", parts)))
                 .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val request = Request.Builder()
