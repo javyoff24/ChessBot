@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.chessbot.app.capture.ScreenCaptureContract
 import com.chessbot.app.capture.ScreenCaptureService
+import com.chessbot.app.capture.FloatingAssistantService
 import com.chessbot.app.chess.ChessGame
 import com.chessbot.app.data.ApiKeyStore
 import com.chessbot.app.data.GeminiCoachRepository
@@ -64,7 +65,7 @@ private fun ChessBotHome(keyStore: ApiKeyStore) {
     var coachAnswer by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var recognizedFen by remember { mutableStateOf("") }
-    var stockfishInstalled by remember { mutableStateOf(StockfishInstaller.engineFile(context).canExecute()) }
+    var stockfishInstalled by remember { mutableStateOf(StockfishInstaller.isInstalled(context)) }
 
     LaunchedEffect(Unit) {
         runCatching { keyStore.read() }.onSuccess { apiKey = it.orEmpty() }
@@ -75,12 +76,13 @@ private fun ChessBotHome(keyStore: ApiKeyStore) {
         val data = result.data
         if (result.resultCode == android.app.Activity.RESULT_OK && data != null) {
             val intent = Intent(context, ScreenCaptureService::class.java).apply {
-                action = ScreenCaptureService.ACTION_START
+                action = ScreenCaptureService.ACTION_START_FLOATING
                 putExtra(ScreenCaptureService.EXTRA_RESULT_CODE, result.resultCode)
                 putExtra(ScreenCaptureService.EXTRA_DATA, data)
             }
             ContextCompat.startForegroundService(context, intent)
-            status = "Screen capture started. Android consent was granted."
+            ContextCompat.startForegroundService(context, Intent(context, FloatingAssistantService::class.java))
+            status = "Floating assistant is active. Open a study board and tap the chess icon."
         } else status = "Screen capture cancelled."
     }
 
@@ -97,7 +99,19 @@ private fun ChessBotHome(keyStore: ApiKeyStore) {
                             runCatching { ChessGame(recognized) }.onSuccess {
                                 game = it
                                 fen = it.fen()
-                                status = "Board recognized. Verify the FEN before using it."
+                                status = "Board recognized."
+                                if (StockfishInstaller.isInstalled(context)) {
+                                    StockfishUciEngine(StockfishInstaller.engineFile(context)).bestMove(it.fen())
+                                        .onSuccess { best ->
+                                            context.sendBroadcast(Intent(FloatingAssistantService.ACTION_MOVE_RESULT)
+                                                .setPackage(context.packageName)
+                                                .putExtra(FloatingAssistantService.EXTRA_MOVE, best))
+                                            status = "Best move: $best"
+                                        }
+                                        .onFailure { error -> status = error.message ?: "Stockfish analysis failed." }
+                                } else {
+                                    status = "Board recognized. Install Stockfish to get a best move."
+                                }
                             }.onFailure { status = "Recognized position failed validation: ${it.message}" }
                         }
                         .onFailure { status = it.message ?: "Board recognition failed." }
@@ -221,9 +235,16 @@ private fun ChessBotHome(keyStore: ApiKeyStore) {
                 }
                 Text("Stockfish runs only on ChessBot's local training board.", color = Color(0xFF9EADC0),
                     style = MaterialTheme.typography.bodySmall)
-                Button(onClick = { captureLauncher.launch(ScreenCaptureContract.createConsentIntent(context)) },
-                    enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB703))) {
-                    Text("Capture screen & recognize board", color = Color(0xFF101828))
+                Button(onClick = {
+                    if (android.os.Build.VERSION.SDK_INT >= 23 && !android.provider.Settings.canDrawOverlays(context)) {
+                        context.startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:${context.packageName}")))
+                        status = "Allow ChessBot to display over other apps, then tap Enable floating assistant again."
+                    } else {
+                        captureLauncher.launch(ScreenCaptureContract.createConsentIntent(context))
+                    }
+                }, enabled = !busy, colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFFB703))) {
+                    Text("Enable floating assistant", color = Color(0xFF101828))
                 }
                 if (recognizedFen.isNotBlank()) Text("Recognized FEN: $recognizedFen", color = Color(0xFF9EADC0))
                 Divider(color = Color(0xFF34445A))
